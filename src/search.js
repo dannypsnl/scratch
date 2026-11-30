@@ -1,24 +1,7 @@
 import { serializeMath } from "./latex.js";
-import { compileFilter } from "./filter.js";
+import { compileFilter, filterKey } from "./filter.js";
+import { isWord, fuzzyHits, fuzzyRanges } from "./fuzzy.js";
 
-// Search across every page: titles, block text, tags and links, formulas
-// (by their LaTeX and by the plain text inside them). No DOM and no store:
-// the caller hands over the pages, so the same index serves the app's search
-// box (searchbox.js) and anything else that reads the notes.
-//
-//   const s = createSearch({ pages: () => [[id, doc], …], title: (id) => "…" });
-//   s.query("拓樸 -draft")  // -> { groups: [{ page, title, titleHit, blocks: [{ id, text, tex, hits }] }], total, more }
-//
-// Query terms are those of filter.js: plain words match text (case
-// ignored), a leading "-" negates, and key:value terms (tag:, link:,
-// status:, has:, deadline: …) work on blocks as they do in task views. At
-// least one term must be positive. A block matches when all terms hold for
-// its own line; a page's title the same way.
-
-// One block as searched and shown. `text` is its line as read, a formula
-// written as its LaTeX (`tex` holds those spans as [from, to]); plain words
-// are matched against `item.text`, lowercased: the text plus each formula's
-// plain content.
 function entry(block, page, pageTitle) {
   const line = block.firstChild;
   let text = "", plain = "";
@@ -46,12 +29,11 @@ function entry(block, page, pageTitle) {
     links.push(p);
     text += (text ? " #" : "#") + pageTitle(p);
   }
-  // what filter.js reads
-  const item = { text: (text + plain).toLowerCase(), links: links.map(pageTitle), task, deadline, date: isDate(page) ? page : null };
-  return { id, text, tex, item };
+  const hay = text + plain;
+  const item = { text: hay.toLowerCase(), links: links.map(pageTitle), task, deadline, date: isDate(page) ? page : null };
+  return { id, text, tex, hay, item };
 }
 
-// Every block of a page in document order.
 function indexDoc(doc, page, pageTitle) {
   const out = [];
   const walk = (b) => {
@@ -64,23 +46,22 @@ function indexDoc(doc, page, pageTitle) {
 
 const isDate = (id) => /^\d{4}-\d\d-\d\d$/.test(id);
 
-// The words to mark in what is shown: positive plain words, and the page
-// named by a tag: or link: term.
-export function highlightTerms(q) {
-  return q.trim().split(/\s+/).filter((w) => w && !w.startsWith("-")).flatMap((w) => {
-    const m = /^(\w+):(.+)$/.exec(w);
-    if (!m) return [w.toLowerCase()];
-    return m[1] === "tag" || m[1] === "link" ? [m[2].toLowerCase()] : [];
+function parse(q) {
+  const toks = q.trim().split(/\s+/).filter(Boolean);
+  const words = toks.filter(isWord);
+  const rest = toks.filter((w) => !isWord(w));
+  const literal = rest.filter((w) => !w.startsWith("-")).flatMap((w) => {
+    const f = filterKey(w);
+    if (!f) return [w.toLowerCase()];
+    return f.key === "tag" || f.key === "link" ? [f.value.toLowerCase()] : [];
   });
+  return { words, literal, match: compileFilter(rest.join(" ")) };
 }
 
-// [from, to] ranges of `text` where any of `words` occurs, merged.
-export function hitRanges(text, words) {
-  const low = text.toLowerCase(), out = [];
-  for (const w of words) for (let i = low.indexOf(w); i >= 0; i = low.indexOf(w, i + w.length)) out.push([i, i + w.length]);
-  out.sort((a, b) => a[0] - b[0]);
+function merge(ranges) {
+  ranges.sort((a, b) => a[0] - b[0]);
   const merged = [];
-  for (const r of out) {
+  for (const r of ranges) {
     const last = merged[merged.length - 1];
     if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
     else merged.push([...r]);
@@ -88,11 +69,15 @@ export function hitRanges(text, words) {
   return merged;
 }
 
-// pages(): [[id, doc]] for every page; title(id): its title as shown.
-// Pages are reindexed only when their doc changes (docs are immutable, so
-// identity says it) or when any title does (links show titles).
+function hitRanges(text, literal, fuzzyFound) {
+  const low = text.toLowerCase(), out = [];
+  for (const w of literal) for (let i = low.indexOf(w); i >= 0; i = low.indexOf(w, i + w.length)) out.push([i, i + w.length]);
+  for (const [a, b] of fuzzyFound) if (a < text.length) out.push([a, Math.min(b, text.length)]);
+  return merge(out);
+}
+
 export function createSearch({ pages, title }) {
-  const cache = new Map(); // page -> { doc, blocks }
+  const cache = new Map();
   let titles = "";
 
   function refresh() {
@@ -107,38 +92,46 @@ export function createSearch({ pages, title }) {
     for (const id of cache.keys()) if (!seen.has(id)) cache.delete(id);
   }
 
-  // limit: at most this many blocks in all
   function query(q, { limit = 200 } = {}) {
     const terms = q.trim().split(/\s+/).filter(Boolean);
     if (!terms.some((w) => !w.startsWith("-"))) return { groups: [], total: 0, more: 0 };
     refresh();
-    const match = compileFilter(q);
-    const words = highlightTerms(q);
-    const groups = [];
-    let total = 0;
-    for (const [page, { blocks }] of cache) {
-      const name = title(page);
-      // a journal day is found by its ISO date as well as its heading
-      const titleHit = match({ text: (isDate(page) ? `${name} ${page}` : name).toLowerCase(), links: [] });
-      const hits = [];
-      for (const b of blocks) if (b.item.text && match(b.item)) hits.push(b);
-      if (!titleHit && !hits.length) continue;
-      total += hits.length;
-      groups.push({ page, title: name, titleHit, hits });
-    }
-    // pages named so first, then the most hits; journal days newest first
-    groups.sort((a, b) => b.titleHit - a.titleHit || b.hits.length - a.hits.length ||
+    const { words, literal, match } = parse(q);
+
+    const pagesList = [...cache.keys()];
+    const names = pagesList.map(title);
+    const titleHay = pagesList.map((p, k) => isDate(p) ? `${names[k]} ${p}` : names[k]);
+    const titleFound = new Set(fuzzyHits(titleHay, words)
+      .filter((i) => match({ text: titleHay[i].toLowerCase(), links: [] })));
+
+    const blocks = [], owner = [];
+    pagesList.forEach((p, k) => { for (const b of cache.get(p).blocks) if (b.item.text) { blocks.push(b); owner.push(k); } });
+    const hay = blocks.map((b) => b.hay);
+    const found = fuzzyHits(hay, words).filter((i) => match(blocks[i].item));
+
+    const groups = pagesList.map((page, k) => ({ page, title: names[k], k, titleHit: titleFound.has(k), hits: [] }));
+    for (const i of found) groups[owner[i]].hits.push(i);
+    const hitGroups = groups.filter((g) => g.titleHit || g.hits.length);
+    hitGroups.sort((a, b) => b.titleHit - a.titleHit || b.hits.length - a.hits.length ||
       (isDate(a.page) && isDate(b.page) ? b.page.localeCompare(a.page) : isDate(a.page) - isDate(b.page) || a.title.localeCompare(b.title)));
-    let room = limit;
-    const out = groups.map((g) => {
-      const shown = g.hits.slice(0, Math.max(room, 0));
-      room -= shown.length;
-      return {
-        page: g.page, title: g.title, titleHit: g.titleHit,
-        titleHits: hitRanges(g.title, words),
-        blocks: shown.map((b) => ({ id: b.id, text: b.text, tex: b.tex, hits: hitRanges(b.text, words) })),
-      };
-    }).filter((g) => g.titleHit || g.blocks.length);
+
+    let room = limit, total = 0;
+    const shown = hitGroups.map((g) => {
+      total += g.hits.length;
+      const s = g.hits.slice(0, Math.max(room, 0));
+      room -= s.length;
+      return s;
+    });
+    const blockRanges = fuzzyRanges(hay, shown.flat(), words);
+    const titleRanges = fuzzyRanges(titleHay, [...titleFound], words);
+    const out = hitGroups.map((g, n) => ({
+      page: g.page, title: g.title, titleHit: g.titleHit,
+      titleHits: hitRanges(g.title, literal, titleRanges.get(g.k) ?? []),
+      blocks: shown[n].map((i) => {
+        const b = blocks[i];
+        return { id: b.id, text: b.text, tex: b.tex, hits: hitRanges(b.text, literal, blockRanges.get(i)) };
+      }),
+    })).filter((g) => g.titleHit || g.blocks.length);
     return { groups: out, total, more: Math.max(total - limit, 0) };
   }
 

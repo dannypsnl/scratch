@@ -4,22 +4,13 @@ import { schema } from "../src/schema.js";
 import { readAll, writePage, setTitle, invalidate } from "../src/loro.js";
 import { parseOutline, serializeInline, tagsText, blockLine, emptyDoc, newId, resolver } from "../src/outline-io.js";
 import { t } from "../src/i18n.js";
-
-// The notebook as the MCP tools see it: pages read from and written to the
-// Loro document (src/loro.js) the way the app does, in the app's text form
-// (src/outline-io.js). Every call reads the document afresh, and a write is
-// a diff against what was just read (writePage), so it never reverts blocks
-// another device changed.
-//
-// In text handed out, each block line ends with its id, ` ^id`. The same
-// suffix in text handed in is dropped; when a block is replaced, ids of its
-// own subtree are kept, so references to them ((id)) stay valid.
+import { matchWords } from "../src/fuzzy.js";
 
 const T = schema.nodes;
 export const isDate = (id) => /^\d{4}-\d\d-\d\d$/.test(id);
 export const today = () => new Date().toLocaleDateString("sv");
 
-let pages = new Map(); // page id -> { title, fields, doc }, as last read
+let pages = new Map();
 function read() {
   invalidate();
   pages = readAll();
@@ -28,12 +19,10 @@ function read() {
 
 const titleOf = (id) => {
   if (isDate(id)) return id;
-  if (id.startsWith("?")) return id.slice(1); // a link to a page not created yet
+  if (id.startsWith("?")) return id.slice(1);
   return pages.get(id)?.title ?? t("page.untitled");
 };
 
-// A page by its title, a date ("2026-10-24", "2026/10/24") or, with
-// `loose`, also "today" and a page id. Journal days need no page to exist.
 function findPage(name, loose = false) {
   const s = name.trim();
   if (loose && s.toLowerCase() === "today") return today();
@@ -55,7 +44,6 @@ const isEmpty = (d) =>
   !d || (d.childCount === 1 && d.firstChild.childCount === 1 &&
   d.firstChild.firstChild.content.size === 0 && !d.firstChild.attrs.task && !d.firstChild.attrs.deadline);
 
-// A journal day with nothing on it has no blocks in Loro, as in the app.
 function save(page, before, after) {
   writePage(page, before, isDate(page) && isEmpty(after) ? null : after);
 }
@@ -82,19 +70,14 @@ function locate(id) {
   throw new Error(`no block with id ${id}`);
 }
 
-// ---------- text ----------
-
 const ID = / \^([a-z0-9]{4,12})$/;
 const BLOCK_LINE = /^ *- (?:(?:TODO|DOING|DONE) )?(.*)$/;
 
-// Blocks from outline text. Plain lines with no "- " anywhere are taken as
-// one top-level block each. `keep` is the set of ids the text may reuse;
-// the first block takes `first` unless the text gives it an id.
 function parseBlocks(text, keep = new Set(), first = null) {
   let lines = text.replace(/\r\n?/g, "\n").split("\n");
   if (!lines.some((l) => BLOCK_LINE.test(l))) lines = lines.filter((l) => l.trim()).map((l) => "- " + l.trim());
   const ids = [];
-  let fence = null; // inside a code block's body, ids are text
+  let fence = null;
   lines = lines.map((raw) => {
     if (fence) {
       if (raw.trim() === "```") fence = null;
@@ -123,7 +106,6 @@ function parseBlocks(text, keep = new Set(), first = null) {
   return blocks.map(withIds);
 }
 
-// The app's text form (serializeOutline), each block line ending in ` ^id`.
 export function outlineText(doc) {
   const lines = [];
   const walk = (block, depth) => {
@@ -146,8 +128,6 @@ const idsIn = (node) => {
   return out;
 };
 
-// ---------- tools ----------
-
 export function listPages() {
   read();
   const named = [], journal = [];
@@ -166,34 +146,28 @@ export function readPage(name) {
   return { id: page, title: titleOf(page), text: isEmpty(p?.doc) && isDate(page) ? "" : outlineText(p?.doc) };
 }
 
-// Blocks whose line contains every word of `query` (any case), in their text
-// form, so formulas match by their LaTeX and links by the page's title.
-// Journal days newest first, then pages by title.
 export function search(query, { limit = 30, task = null } = {}) {
   read();
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const empty = !query.trim();
   const order = [...pages.keys()].sort((a, b) =>
     isDate(a) !== isDate(b) ? (isDate(a) ? -1 : 1) : isDate(a) ? b.localeCompare(a) : titleOf(a).localeCompare(titleOf(b)));
-  const hits = [];
+  const all = [];
   for (const page of order) {
     const doc = pages.get(page).doc;
     if (!doc) continue;
     const walk = (block, trail) => {
-      if (hits.length >= limit) return;
       const text = lineText(block);
-      const lower = text.toLowerCase();
-      if ((words.length || task) && words.every((w) => lower.includes(w)) && (!task || block.attrs.task === task)) {
-        hits.push({ page, title: titleOf(page), id: block.attrs.id, task: block.attrs.task, deadline: block.attrs.deadline, trail, text });
-      }
+      if (!task || block.attrs.task === task) all.push({ page, title: titleOf(page), id: block.attrs.id, task: block.attrs.task, deadline: block.attrs.deadline, trail, text });
       block.forEach((c, _, i) => { if (i > 0) walk(c, [...trail, text]); });
     };
     doc.forEach((b) => walk(b, []));
   }
-  const titles = [...pages.keys()].filter((id) => !isDate(id) && words.length && words.every((w) => titleOf(id).toLowerCase().includes(w)));
-  return { pages: titles.map((id) => ({ id, title: titleOf(id) })), blocks: hits };
+  const blocks = empty ? (task ? all : []) : matchWords(all.map((b) => b.text), query).map((i) => all[i]);
+  const named = [...pages.keys()].filter((id) => !isDate(id));
+  const titles = empty ? [] : matchWords(named.map(titleOf), query).map((i) => named[i]);
+  return { pages: titles.map((id) => ({ id, title: titleOf(id) })), blocks: blocks.slice(0, limit) };
 }
 
-// Links to the page by name ("?title") now point at it, as in the app.
 function relink(title, to) {
   const from = "?" + title;
   for (const [page, { doc }] of read()) {
@@ -227,8 +201,6 @@ export function createPage(title, text = "") {
   return { id, title: name, ids: blocks.map((b) => b.attrs.id) };
 }
 
-// At the end of a page (a page with one empty block: in its place), or as
-// the last children of block `parent`.
 export function appendBlocks(name, text, parent = null) {
   if (parent) return insertBlocks(parent, text, "last_child");
   const page = pageOrThrow(name);
@@ -253,8 +225,6 @@ export function insertBlocks(id, text, position = "after") {
   return { page: at.page, title: titleOf(at.page), ids: blocks.map((b) => b.attrs.id) };
 }
 
-// The block and its children give way to the blocks of `text`; empty text
-// deletes them.
 export function replaceBlock(id, text) {
   const at = locate(id);
   const blocks = parseBlocks(text, new Set([id, ...idsIn(at.node)]), id);
@@ -271,7 +241,6 @@ function setAttrs(id, fn) {
   return { page: at.page, title: titleOf(at.page), id };
 }
 
-// As Cmd-Enter in the app: the change is logged with its time.
 export function setTask(id, state) {
   if (!["todo", "doing", "done", "none"].includes(state)) throw new Error("state is one of todo, doing, done, none");
   const task = state === "none" ? null : state;

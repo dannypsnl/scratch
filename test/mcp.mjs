@@ -1,10 +1,3 @@
-// The MCP server (mcp/server.mjs) end to end: a local sync server
-// (sync/server.mjs), the MCP server as a subprocess driven over stdio by an
-// MCP client, and "the app": a Loro document read and written with the app's
-// own src/loro.js and src/outline-io.js, on the sync relay as another device.
-// Every edit made through a tool must show up in the app's document, and
-// edits made in the app in the meantime must survive.
-//   node test/mcp.mjs
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -33,8 +26,6 @@ const same = (got, want, what) => check(got === want, what, `--- got\n${got}\n--
 const until = async (cond, ms = 4000) => { for (let k = 0; k < ms / 20 && !(await cond()); k++) await new Promise((r) => setTimeout(r, 20)); return cond(); };
 const today = new Date().toLocaleDateString("sv");
 
-// ---------- the app: its own Loro document on the relay ----------
-
 const isDate = (id) => /^\d{4}-\d\d-\d\d$/.test(id);
 let app = new Map();
 const appRead = () => { invalidate(); app = readAll(); return app; };
@@ -43,7 +34,6 @@ const appFind = (title) => [...app].find(([id, p]) => !isDate(id) && p.title ===
 resolver.title = appTitle;
 resolver.pageId = (title) => (isDate(title) ? title : appFind(title) ?? "?" + title);
 
-// the app's view of a page, in its export form (no ids)
 const appText = (title) => {
   appRead();
   const id = isDate(title) ? title : appFind(title);
@@ -86,7 +76,6 @@ const pushFrame = (u) => {
   frame.set(u, 4);
   ws.send(frame);
 };
-// "offline": local edits are held back, and sent when back online
 doc.subscribeLocalUpdates((u) => (online ? pushFrame(u) : held.push(u)));
 const goOnline = () => { online = true; for (const u of held.splice(0)) pushFrame(u); };
 await new Promise((r) => { ws.onopen = r; });
@@ -105,14 +94,12 @@ const TOPOLOGY = [
 ].join("\n");
 appWrite("Topology", TOPOLOGY);
 appWrite(today, "- morning: read about compactness");
-
-// ---------- the MCP server ----------
+appWrite("2025-05-05", "- slides at https://example.com/topo and localhost:5178");
 
 async function mcp(env) {
   const client = new Client({ name: "test", version: "1" });
   await client.connect(new StdioClientTransport({
     command: process.execPath,
-    // MCP_SERVER=dist/mcp/scratch-mcp.mjs tests the bundled one
     args: [path.resolve(root, process.env.MCP_SERVER ?? "mcp/server.mjs")],
     env: { PATH: process.env.PATH, HOME: process.env.HOME, SCRATCH_DATA_DIR: path.join(tmp, "nodata"), ...env },
     stderr: "pipe",
@@ -125,13 +112,11 @@ async function mcp(env) {
 }
 const { client, call } = await mcp({ SCRATCH_SYNC_URL: SYNC_URL, SCRATCH_SYNC_TOKEN: TOKEN });
 const strip = (s) => s.replace(/ \^[a-z0-9]+$/gm, "");
-const body = (r) => r.text.split("\n").slice(1).join("\n"); // without the "# title" line
+const body = (r) => r.text.split("\n").slice(1).join("\n");
 const ids = (r) => JSON.parse(r.text.split("\n")[0]).ids;
 
 const tools = (await client.listTools()).tools.map((t) => t.name).sort().join(",");
 same(tools, "append_blocks,create_page,insert_blocks,list_pages,read_page,replace_block,search,set_deadline,set_task", "the tools on offer");
-
-// ---------- reading ----------
 
 const list = await call("list_pages");
 check(list.text.includes("- Topology  (p-") && list.text.includes(today), "list_pages: the app's page and today's journal");
@@ -152,6 +137,9 @@ for (const [query, want, what] of [
   ["#category", ["#category"], "a tag"],
   ["let open", ["let open = (U) => true"], "inside a code block"],
   ["zebra", [], "nothing"],
+  ["comapct", ["morning: read about compactness", "compact means every open cover has a finite subcover"], "a word with one typo"],
+  ["https://example.com/topo", ["slides at https://example.com/topo"], "a URL"],
+  ["localhost:5178 slides", ["slides at https://example.com/topo"], "host:port and a word"],
 ]) {
   const r = await call("search", { query });
   const lines = r.text.split("\n").filter((l) => l.startsWith("- "));
@@ -160,8 +148,6 @@ for (const [query, want, what] of [
 const tasks = await call("search", { query: "", task: "todo" });
 check(tasks.text.includes("TODO prove") && tasks.text.includes("DEADLINE: <2026-11-01>") && tasks.text.includes("[under: a space is"), "search: by task state, with deadline and the blocks above it", tasks.text);
 check((await call("search", { query: "topo" })).text.includes("Pages:\n- Topology"), "search: page titles");
-
-// ---------- writing: every edit reaches the app ----------
 
 let r = await call("append_blocks", { page: "today", text: "- TODO call Alice\n  - about $x_i^2$" });
 check(!r.error && (await until(() => appText(today)?.endsWith("- TODO call Alice\n  - about $x_i^2$"))), "append_blocks: to today's journal, nested, reaches the app", appText(today));
@@ -193,7 +179,6 @@ for (const [position, want] of [
 r = await call("append_blocks", { page: "Topology", parent_id: anchor, text: "- P" });
 check(await until(() => appText("Topology").includes("  - L\n  - P")), "append_blocks: as the last children of a block");
 
-// text read with ^ids and written back elsewhere is a copy: new ids
 const copied = body(await call("read_page", { page: "Topology" })).split("\n").slice(0, 4).join("\n");
 r = await call("append_blocks", { page: "2026-01-03", text: copied });
 await until(() => appText("2026-01-03"));
@@ -201,12 +186,10 @@ same(appText("2026-01-03"), TOPOLOGY.split("\n").slice(0, 4).join("\n"), "append
 const seen = [...appBlocks().keys()];
 check(seen.length === new Set(seen).size && ids(r).every((id) => !copied.includes(id)), "append_blocks: a copy gets new ids, no id is in the notebook twice");
 
-// a code block's body is text: a "- … ^id" line in it is kept as written
 const CODE = "- ```md\n  - item ^abcd1234\n  ```\n- after";
 await call("append_blocks", { page: "2026-01-04", text: CODE });
 check(await until(() => appText("2026-01-04") === CODE), "append_blocks: lines inside a code block are code, ids and all", appText("2026-01-04"));
 
-// the block is replaced, its id stays, and a child written back with its ^id keeps it
 const child = idOf("F");
 r = await call("replace_block", { id: anchor, text: `- every open cover has a finite subcover\n  - F' ^${child}\n  - new` });
 await until(() => appBlocks().get(anchor)?.text === "every open cover has a finite subcover");
@@ -232,9 +215,6 @@ await call("set_deadline", { id: alice, date: null });
 check(await until(() => appBlocks().get(alice)?.attrs.deadline === null), "set_deadline: cleared");
 check((await call("set_deadline", { id: alice, date: "tomorrow" })).error, "set_deadline: not a date is an error");
 
-// ---------- edits on both sides merge ----------
-
-// the app goes offline and edits one block while the MCP server edits another
 online = false;
 appRead();
 const topoId = appFind("Topology");
@@ -246,24 +226,18 @@ goOnline();
 check(await until(() => appText("Topology").includes("(edited in the app)") && appText("Topology").includes("written through MCP while the app was offline")), "an offline app edit and an MCP edit both survive in the app");
 check(await until(async () => strip(body(await call("read_page", { page: "Topology" }))).includes("sets (edited in the app)")), "the app's edit reaches the MCP server");
 
-// ---------- tags an older version kept in the line ----------
-
 {
   appWrite("Old tags", "- heff");
   const bid = idOf("heff");
-  // the line as an older version wrote it: the tag a link inside it
   const node = [...doc.getTree("blocks").nodes()].find((n) => n.data.get("bid") === bid);
   node.data.set("line", JSON.stringify({ type: "line", content: [{ type: "text", text: "heff " }, { type: "link", attrs: { page: "?Project", tag: true } }] }));
   doc.commit();
   same(appText("Old tags"), "- heff #Project", "an older line's inline tag is read as the block's");
-  // only the tags change: the line is written too, or the old one brings the tag back
   appRead();
   const id = appFind("Old tags"), d = app.get(id).doc;
   writePage(id, d, new Transform(d).setNodeMarkup(0, null, { ...d.firstChild.attrs, tags: [] }).doc);
   same(appText("Old tags"), "- heff", "a tag taken off an older line stays off");
 }
-
-// ---------- without sync: read the app's files, write to its inbox ----------
 
 const local = path.join(tmp, "local"), inbox = path.join(local, "inbox");
 fs.mkdirSync(local);
@@ -277,7 +251,6 @@ await off.call("append_blocks", { page: "today", text: "- offline two" });
 check(inboxFiles().length === 2 && inboxFiles().every((n) => n.endsWith(".loro")), "no sync: each write is one file in the inbox", inboxFiles().join("\n"));
 await off.client.close();
 
-// what the app does with them (src/inbox.js): merge, save, remove
 const merged = new LoroDoc();
 merged.import(new Uint8Array(fs.readFileSync(path.join(local, "notebook.loro"))));
 for (const n of inboxFiles()) check(!merged.import(new Uint8Array(fs.readFileSync(path.join(inbox, n)))).pending, "no sync: an inbox file applies on the app's snapshot");

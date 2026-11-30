@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// An MCP server (stdio) for the notebook: an agent such as Claude Code can
-// list, read, search and write pages and journal days.
-//
-// It joins the sync relay as one more device, so its edits merge into the
-// running app like edits from another computer. Configuration, first found:
-//   SCRATCH_SYNC_URL, SCRATCH_SYNC_TOKEN, SCRATCH_NOTEBOOK (default "main")
-//   the app's own sync settings, in <data dir>/scratch/meta.json
-//     (SCRATCH_DATA_DIR overrides the directory)
-// With no sync configured it reads <data dir>/scratch/notebook.loro, the
-// app's local snapshot, notebook.log, the updates saved since it
-// (src/updatelog.js), and inbox/, and writes each change as a file in
-// inbox/, which the app merges and removes (src/inbox.js): at once when it
-// is running, or the next time it starts.
-//
-//   npm run mcp
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,7 +12,6 @@ import * as nb from "./notebook.js";
 
 const log = (msg) => process.stderr.write(msg + "\n");
 
-// where Neutralino's os.getPath("data") puts the app's files
 function dataDir() {
   if (process.env.SCRATCH_DATA_DIR) return process.env.SCRATCH_DATA_DIR;
   const home = os.homedir();
@@ -55,9 +39,6 @@ const inbox = path.join(dataDir(), "inbox");
 if (sync) log(`scratch mcp: syncing notebook "${cfg.notebook}" with ${cfg.url}`);
 else log(`scratch mcp: no sync configured, reading and writing the app's files in ${dataDir()}`);
 
-// what the app has saved, and what is waiting in the inbox for it (a file
-// can go between listing and reading it: the app took it, and it is in the
-// snapshot or the log read next time)
 function readLocal() {
   const read = (f) => { try { return fs.readFileSync(f); } catch { return null; } };
   const snap = read(snapshot);
@@ -70,7 +51,6 @@ function readLocal() {
   return !!snap || !!updates || names.length > 0;
 }
 
-// written whole under another name first, so the app never reads half of one
 function toInbox(update) {
   fs.mkdirSync(inbox, { recursive: true });
   const name = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.loro`;
@@ -83,7 +63,6 @@ async function before(write) {
     if (await sync.ready()) return;
     throw new Error(sync.state === "unauthorized" ? "the sync server rejected the token" : `cannot reach the sync server (${cfg.url})`);
   }
-  // a new notebook can start from an empty one; reading one needs it there
   if (!readLocal() && !write) throw new Error(`no notebook at ${snapshot}`);
 }
 
@@ -142,9 +121,9 @@ tool("read_page", "Read a page or journal day as outline text, each block line e
     return `# ${p.title}  (${p.id})\n${p.text || "(empty)"}`;
   });
 
-tool("search", "Search every page and journal day for blocks containing all the words of the query (case-insensitive; formulas match by their LaTeX, links by the page title). Also lists pages whose title matches.",
+tool("search", "Search every page and journal day for blocks matching all the words of the query, in any order (case-insensitive; a plain word may have one typo, short words only a swapped or extra letter; words with symbols, such as URLs or LaTeX, match exactly; formulas match by their LaTeX, links by the page title). Also lists pages whose title matches.",
   {
-    query: z.string().describe("words that must all appear in a block's line; may be empty when filtering by task"),
+    query: z.string().describe("words that must all match a block's line; may be empty when filtering by task"),
     task: z.enum(["todo", "doing", "done"]).optional().describe("only blocks with this task state"),
     limit: z.number().int().positive().optional().describe("at most this many blocks (default 30)"),
   },

@@ -1,14 +1,3 @@
-// Search across all notes (search.js, searchbox.js) in WebKit: a small
-// notebook among a few thousand filler blocks, then every kind of query
-// (words in any case, a tag as typed and as tag:, a link, a formula by its
-// LaTeX and by its plain content, a page or journal day by its title,
-// negation, task filters) checked for exactly the blocks it should find,
-// with the matches marked; then the keyboard: ⌘K and the sidebar button
-// open it, ↑ ↓ reach every result of a query in turn and ↵ opens its page
-// at that block (unfolded, on screen, marked, caret in it), Esc closes, and
-// an edit made just now is found. Starts its own Vite server.
-//
-//   npm run test:ui
 import { createServer } from "vite";
 import { webkit } from "playwright-core";
 
@@ -16,7 +5,7 @@ const NOTES = {
   拓樸: [
     "- 拓樸空間的定義",
     "  - Hausdorff 空間：任兩點可分離",
-    ...Array.from({ length: 80 }, (_, k) => `- 補充 ${k}`), // pushes what follows off screen
+    ...Array.from({ length: 80 }, (_, k) => `- 補充 ${k}`),
     "- compact 空間",
   ],
   分析: [
@@ -27,18 +16,17 @@ const NOTES = {
   ],
   "2025-03-14": [
     "- 讀書會",
-    "  - 討論 Hausdorff 與 compact #拓樸", // folded
+    "  - 討論 Hausdorff 與 compact #拓樸",
     "    - 細節：每個 compact Hausdorff 空間都是 normal",
     "- 待辦 [[分析]] 習題",
   ],
   "2025-03-15": ["- TODO 寫 compact 的筆記 DEADLINE: <2025-03-20>"],
   "Functional Programming": ["- 函數式"],
+  網址: ["- 參考 https://example.com/foo", "- 本機 localhost:5178 的預覽"],
 };
 const FOLDED = "討論 Hausdorff 與 compact #拓樸";
-// filler: 120 journal days of 25 blocks, none matching any query below
 const FILLER = { days: 120, blocks: 25 };
 
-// [query, { page: [texts of the blocks found, in order] }, pages found by title]
 const CASES = [
   ["hausdorff", { 拓樸: ["Hausdorff 空間：任兩點可分離"], "2025-03-14": [FOLDED, "細節：每個 compact Hausdorff 空間都是 normal"] }],
   ["HAUSDORFF", { 拓樸: ["Hausdorff 空間：任兩點可分離"], "2025-03-14": [FOLDED, "細節：每個 compact Hausdorff 空間都是 normal"] }],
@@ -49,16 +37,23 @@ const CASES = [
   ["\\frac", { 分析: ["數列 \\frac{1}{n} 收斂到 0 #拓樸", "級數 \\sum_{n=1}^{\\infty}\\frac{1}{n^2}"] }],
   ["\\alpha+\\beta", { 分析: ["\\alpha+\\beta 的界"] }],
   ["x^2+y^2", { 分析: ["圓 x^2+y^2=1"] }],
-  ["x2+y2", { 分析: ["圓 x^2+y^2=1"] }], // a formula's plain content
+  ["x2+y2", { 分析: ["圓 x^2+y^2=1"] }],
   ["compact -hausdorff", { 拓樸: ["compact 空間"], "2025-03-15": ["寫 compact 的筆記"] }],
   ["compact 空間", { 拓樸: ["compact 空間"], "2025-03-14": ["細節：每個 compact Hausdorff 空間都是 normal"] }],
   ["status:todo compact", { "2025-03-15": ["寫 compact 的筆記"] }],
   ["has:deadline", { "2025-03-15": ["寫 compact 的筆記"] }],
   ["分析", { 分析: [], "2025-03-14": ["待辦 分析 習題"] }, ["分析"]],
   ["2025-03-15", { "2025-03-15": [] }, ["2025-03-15"]],
-  ["mming", { "Functional Programming": [] }, ["Functional Programming"]], // inside a word of a title
+  ["mming", { "Functional Programming": [] }, ["Functional Programming"]],
   ["-hausdorff", {}],
   ["沒有這個字", {}],
+  ["https://example.com/foo", { 網址: ["參考 https://example.com/foo"] }],
+  ["localhost:5178", { 網址: ["本機 localhost:5178 的預覽"] }],
+  ["example", { 網址: ["參考 https://example.com/foo"] }],
+  ["hasudorff", { 拓樸: ["Hausdorff 空間：任兩點可分離"], "2025-03-14": [FOLDED, "細節：每個 compact Hausdorff 空間都是 normal"] }, [], ["hausdorff"]],
+  ["comapct 空間", { 拓樸: ["compact 空間"], "2025-03-14": ["細節：每個 compact Hausdorff 空間都是 normal"] }, [], ["compact", "空間"]],
+  ["Programing", { "Functional Programming": [] }, ["Functional Programming"]],
+  ["-example 參考", {}],
 ];
 
 const server = await createServer({ logLevel: "error", server: { port: 5195, hmr: false, watch: null } });
@@ -73,7 +68,6 @@ pg.on("pageerror", (e) => fail("page error", { error: String(e) }));
 await pg.goto(url);
 await pg.waitForFunction(() => window.view);
 
-// the notebook, written through the store the app uses; titles -> page ids
 const ids = await pg.evaluate(async ({ NOTES, FOLDED, FILLER }) => {
   const store = await import("/src/store.js");
   const IO = await import("/src/outline-io.js");
@@ -95,7 +89,6 @@ const ids = await pg.evaluate(async ({ NOTES, FOLDED, FILLER }) => {
 const pageId = (name) => ids[name] ?? name;
 const pause = (ms) => pg.waitForTimeout(ms);
 
-// what the open search box shows
 const shown = () => pg.evaluate(() => {
   const box = document.querySelector(".search-backdrop");
   if (!box) return null;
@@ -106,7 +99,6 @@ const shown = () => pg.evaluate(() => {
       hits: [...g.querySelectorAll(".search-hit")].map((h) => ({ id: h.dataset.block, text: h.textContent, marks: [...h.querySelectorAll("mark")].map((m) => m.textContent) })),
     })),
     items: [...box.querySelectorAll(".search-page:not(.plain), .search-hit")].map((el) => el.textContent),
-    // how far each mark stands from the text before it (0: flush, inside the word)
     gaps: [...box.querySelectorAll("mark")].map((m) => {
       const prev = m.previousSibling;
       if (prev?.nodeType !== 3) return 0;
@@ -120,15 +112,13 @@ const shown = () => pg.evaluate(() => {
 });
 const openBox = async () => { await pg.keyboard.press("ControlOrMeta+k"); await pause(50); };
 const query = async (q) => {
-  await pg.fill(".search-input", q); // fires input
+  await pg.fill(".search-input", q);
   await pause(30);
 };
 
-// ---------- queries ----------
-
 await openBox();
 if (!(await shown())?.focused) fail("open", { what: "⌘K did not open the box with its input focused" });
-for (const [q, want, titles = []] of CASES) {
+for (const [q, want, titles = [], marks] of CASES) {
   await query(q);
   const got = await shown();
   const gotMap = Object.fromEntries(got.groups.map((g) => [g.page, g.hits.map((h) => h.text)]));
@@ -138,8 +128,7 @@ for (const [q, want, titles = []] of CASES) {
   const titleHits = got.groups.filter((g) => g.titleHit).map((g) => g.page).sort();
   if (JSON.stringify(titleHits) !== JSON.stringify(titles.map(pageId).sort())) fail("title hits", { q, want: titles, got: titleHits });
   if (got.gaps.some((g) => Math.abs(g) > 1)) fail("mark not flush with the text before it", { q, gaps: got.gaps });
-  // every plain word is marked in every block found (tag:/link: by the page's name)
-  const words = q.split(/\s+/).filter((w) => w && !w.startsWith("-") && !/^(status|has):/.test(w)).map((w) => w.replace(/^(tag|link):/, "").toLowerCase());
+  const words = marks ?? q.split(/\s+/).filter((w) => w && !w.startsWith("-") && !/^(status|has):/.test(w)).map((w) => w.replace(/^(tag|link):/, "").toLowerCase());
   for (const g of got.groups) for (const h of g.hits) {
     const marked = h.marks.map((m) => m.toLowerCase());
     if (!words.every((w) => marked.some((m) => m.includes(w) || w.includes(m))) && !(q === "x2+y2")) fail("marks", { q, hit: h.text, marks: h.marks });
@@ -147,7 +136,6 @@ for (const [q, want, titles = []] of CASES) {
   console.log(`search: ${q}`);
 }
 
-// speed: one keystroke's worth (query and drawing) over every block
 const ms = await pg.evaluate(() => {
   const input = document.querySelector(".search-input");
   const times = [];
@@ -162,10 +150,6 @@ const ms = await pg.evaluate(() => {
 console.log(`search: slowest query over ${FILLER.days * FILLER.blocks + 100} blocks ${ms.toFixed(1)} ms`);
 if (ms > 150) fail("speed", { ms });
 
-// ---------- keyboard: every result of a query, in turn ----------
-
-// where the app is now: the page shown, the caret's block, whether it is on
-// screen, marked, and with no folded block above it
 const where = () => pg.evaluate(() => {
   const v = window.view, $h = v.state.selection.$head;
   let d = $h.depth;
@@ -191,13 +175,11 @@ for (const q of ["compact", "hausdorff", "#拓樸", "\\frac", "分析"]) {
   const n = first.items.length;
   for (let k = 0; k < n; k++) {
     if (k) { await openBox(); await query(q); }
-    // half the time down from the top, else up from the top (wrapping round)
     const up = k % 2 === 1;
     const steps = up ? n - k : k;
     for (let s = 0; s < steps; s++) await pg.keyboard.press(up ? "ArrowUp" : "ArrowDown");
     const before = await shown();
     if (before.active !== first.items[k]) { fail("arrows", { q, k, want: first.items[k], got: before.active }); continue; }
-    // the item: a page (title) or a block of a page
     const g = before.groups.find((g) => g.hits.some((h) => h.text === before.active)) ?? before.groups.find((g) => g.titleHit && !g.hits.some((h) => h.text === before.active));
     const hit = g.hits.find((h) => h.text === before.active);
     await pg.keyboard.press("Enter");
@@ -216,11 +198,8 @@ for (const q of ["compact", "hausdorff", "#拓樸", "\\frac", "分析"]) {
     console.log(`search: ${q} → ${k}: ${before.active}`);
   }
 }
-// the mark fades
 await pause(1800);
 if ((await where()).flash) fail("flash", { what: "still marked after 1.8s" });
-
-// ---------- Esc, the sidebar button, and what was just typed ----------
 
 const beforeEsc = await where();
 await openBox();
@@ -235,7 +214,6 @@ await pause(50);
 if (!(await shown())?.focused) fail("button", { what: "the sidebar button did not open the box" });
 await pg.keyboard.press("Escape");
 
-// (the button took the focus from the editor) a word at the end of the block
 await pg.evaluate(() => window.view.focus());
 await pg.keyboard.press("End");
 await pg.keyboard.type(" zeta函數");

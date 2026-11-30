@@ -1,11 +1,11 @@
 import { today, addDays } from "./dates.js";
 
-// GitHub-style filter text, e.g.  -status:done has:deadline deadline:<+7d proof
-//   status:todo,doing   has:deadline   no:deadline   is:overdue
-//   deadline:<2026-11-01   date:>=today   deadline:<+7d   link:拓樸 (= tag:)
-//   completed:>=-7d (done within the last week)   has:completed
-//   (plain words match text)
-// A leading "-" negates any term.
+const KEYS = new Set(["status", "link", "tag", "has", "no", "is", "deadline", "date", "completed"]);
+
+export function filterKey(tok) {
+  const m = /^(\w+):(.+)$/.exec(tok);
+  return m && KEYS.has(m[1]) ? { key: m[1], value: m[2] } : null;
+}
 
 function resolveDate(v) {
   if (v === "today") return today();
@@ -21,12 +21,12 @@ function compare(field, v) {
 }
 
 function term(tok) {
-  const m = /^(\w+):(.+)$/.exec(tok);
-  if (!m) {
+  const f = filterKey(tok);
+  if (!f) {
     const w = tok.toLowerCase();
     return (t) => t.text.toLowerCase().includes(w);
   }
-  const [, key, v] = m;
+  const { key, value: v } = f;
   switch (key) {
     case "status": { const set = v.split(","); return (t) => set.includes(t.task); }
     case "link":
@@ -37,7 +37,6 @@ function term(tok) {
     case "deadline":
     case "date":
     case "completed": return compare(key, v);
-    default: return () => true;
   }
 }
 
