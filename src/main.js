@@ -1,7 +1,7 @@
 import "katex/dist/katex.min.css";
 import "./style.css";
 import "./katex-stretchy.css";
-import { load, getPage, titleOf, findPage, createPage, getBlock, pageOfBlock, isDate, onRemote, fieldById, fieldByName, namedPages, allTasks, backlinkCounts } from "./store.js";
+import { load, getPage, titleOf, findPage, createPage, getBlock, pageOfBlock, isDate, onRemote, fieldById, fieldByName, namedPages, allTasks, backlinkCounts, saveNow } from "./store.js";
 import { connect, config, configure, onStatus } from "./sync.js";
 import { resolver } from "./outline-io.js";
 import { lookup } from "./schema.js";
@@ -35,11 +35,8 @@ const ctx = {
   },
 };
 
-// Links resolve through the store. Parsing exported text never creates
-// pages: an unknown title becomes "?title" and is created when followed.
 lookup.title = (id) => (id.startsWith("?") ? id.slice(1) : titleOf(id));
 lookup.line = (id) => getBlock(id)?.firstChild ?? null;
-// export names journal days by their ISO date, whatever the interface language
 resolver.title = (id) => (isDate(id) ? id : lookup.title(id));
 resolver.pageId = (title) => findPage(title) ?? "?" + title;
 resolver.fieldName = (id) => fieldById(id)?.name ?? id;
@@ -63,10 +60,6 @@ function render() {
   shownList = ["agenda", "tasks", "pages"].includes(state.tab) ? listed() : null;
 }
 
-// ---------- sidebar: ☰ or ⌘\ collapses it; narrow windows start collapsed ----------
-// A wide window keeps what the user chose: growing back from narrow does not
-// reopen a sidebar they had closed. Toggling on a narrow window (where the
-// sidebar floats over the page) is only for the moment and leaves it alone.
 const shell = document.querySelector(".app");
 const narrow = window.matchMedia("(max-width: 860px)");
 let wideCollapsed = false;
@@ -82,7 +75,6 @@ document.querySelector(".side-toggle").onclick = toggleSide;
 document.addEventListener("keydown", (e) => {
   if (e.key === "\\" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); toggleSide(); }
 });
-// on a narrow window the sidebar floats over the page: pick something, it goes away
 document.querySelector(".sidebar").addEventListener("click", (e) => {
   if (narrow.matches && e.target.closest("button[data-tab], a, [data-day]")) setCollapsed(true);
 });
@@ -90,8 +82,6 @@ document.querySelector(".sidebar").addEventListener("click", (e) => {
 document.querySelectorAll(".tabs [data-tab]").forEach((b) => {
   b.onclick = () => { state.tab = b.dataset.tab; render(); };
 });
-
-// ---------- search (⌘K, or the button in the sidebar) ----------
 
 const search = () => openSearch({
   page: (id) => ctx.openPage(id),
@@ -101,8 +91,6 @@ document.querySelector(".side-search").onclick = search;
 document.addEventListener("keydown", (e) => {
   if (e.key === "k" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) { e.preventDefault(); search(); }
 });
-
-// ---------- sync status + settings ----------
 
 const statusBtn = document.querySelector(".sync-status");
 onStatus((s) => {
@@ -137,7 +125,6 @@ statusBtn.onclick = () => {
   (rejected ? box.token : box.url).focus();
 };
 
-// Same for every text field (menus, titles, settings).
 document.addEventListener("focusin", (e) => {
   const el = e.target;
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
@@ -147,14 +134,11 @@ document.addEventListener("focusin", (e) => {
   el.setAttribute("autocomplete", "off");
 });
 
-// ---------- key help (? in the top bar, or ⌘/) ----------
-
 function toggleHelp() {
   const open = document.querySelector(".help-panel");
   if (open) return open.remove();
   const box = document.createElement("div");
   box.className = "help-panel";
-  // [description, alternatives], each alternative a list of keys pressed together
   for (const [title, rows] of t("help")) {
     const h = document.createElement("h3");
     h.textContent = title;
@@ -167,7 +151,6 @@ function toggleHelp() {
       k.className = "keys";
       alts.forEach((keys, i) => {
         if (i) k.insertAdjacentHTML("beforeend", `<span class="or">/</span>`);
-        // keys pressed together stay on one line when the row wraps
         const alt = document.createElement("span");
         alt.className = "alt";
         for (const key of keys) {
@@ -193,10 +176,6 @@ document.addEventListener("mousedown", (e) => {
   if (panel && !panel.contains(e.target) && !e.target.closest(".help-btn")) panel.remove();
 });
 
-// Remote changes: journal and page views patch their own editor (page.js);
-// list views re-render when what they list changed (a task's block, a page
-// title, a link count: a block kept as it was keeps its node), unless one
-// of their editors is in use.
 const listed = () => {
   if (state.tab === "pages") return [JSON.stringify([namedPages(), [...backlinkCounts()]])];
   return [JSON.stringify(namedPages()), ...allTasks().map((t) => t.node)];
@@ -210,7 +189,6 @@ onRemote(() => {
   render();
 });
 
-// ---------- native menu (Neutralino on macOS) ----------
 // ⌘C / ⌘V / ⌘X only work through an Edit menu whose items send the
 // standard actions to the web view. ⌘A, undo and redo stay with the editor
 // (a menu item would grab the key before the editor sees it).
@@ -239,7 +217,12 @@ function nativeMenu() {
     ] },
   ]);
 }
+let saveBeforeExit = async () => {};
 if (inNeutralino) {
+  Neutralino.events.on("windowClose", async () => {
+    await saveBeforeExit();
+    Neutralino.app.exit();
+  });
   Neutralino.events.on("mainMenuItemClicked", (e) => {
     if (e.detail.id === "settings") toggleSettings();
     else if (e.detail.id === "help") toggleHelp();
@@ -248,6 +231,7 @@ if (inNeutralino) {
 }
 
 await load();
+saveBeforeExit = saveNow;
 applySettings(() => {
   render();
   nativeMenu();

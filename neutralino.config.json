@@ -27,6 +27,7 @@
       "minHeight": 400,
       "enableInspector": true,
       "injectGlobals": true,
+      "exitProcessOnClose": false,
       "icon": "/build/icon.png"
     }
   },
