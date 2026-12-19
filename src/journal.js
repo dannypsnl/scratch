@@ -3,7 +3,7 @@ import { taskItem } from "./taskitem.js";
 import { openCalendar, monthGrid } from "./calendar.js";
 import { today, addDays, weekStart, longDate } from "./dates.js";
 import { mountOutline } from "./page.js";
-import { labelsFor, STATUS_NAME } from "./views.js";
+import { labelsFor, upcomingFirst, STATUS_NAME } from "./views.js";
 import { t } from "./i18n.js";
 
 const dow = (d) => new Date(d + "T00:00").getDay();
@@ -77,17 +77,10 @@ export function renderJournal(root, ctx) {
   mountListed(root.querySelector(".listed-here"), date, ctx);
 }
 
-function upcomingFirst(tasks, now) {
-  const when = (t) => t.deadline ?? t.date ?? "";
-  const upcoming = tasks.filter((t) => when(t) >= now).sort((a, b) => when(a).localeCompare(when(b)));
-  const past = tasks.filter((t) => when(t) < now).sort((a, b) => when(b).localeCompare(when(a)));
-  return [...upcoming, ...past];
-}
-
 function listedOn(date) {
   const elsewhere = allTasks().filter((t) => t.page !== date && t.task !== "done");
   const due = elsewhere.filter((t) => t.deadline === date);
-  const doing = date === today() ? upcomingFirst(elsewhere.filter((t) => t.task === "doing" && t.deadline !== date), date) : [];
+  const doing = date === today() ? upcomingFirst(elsewhere.filter((t) => t.task === "doing" && t.deadline !== date)) : [];
   return { due, doing };
 }
 

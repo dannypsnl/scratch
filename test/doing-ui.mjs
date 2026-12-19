@@ -97,6 +97,15 @@ await pg.waitForSelector(".doing-here .task-item");
   check(same(await H("doing"), []), "another day has no such list", await H("doing"));
 }
 
+{
+  await pg.click('.tabs [data-tab="tasks"]');
+  await pg.click(".view-tabs .vtab:nth-child(2) button");
+  await pg.waitForSelector(".board .col-doing .task-item");
+  const column = await pg.evaluate(() => [...document.querySelectorAll(".board .col-doing .pm-line:first-child, .board .col-doing .task-icon + .pm-line")].map((l) => l.textContent.trim()));
+  const others = column.filter((text) => !["own", "due now"].includes(text));
+  check(same(others, ["soon", "planned", "distant", "late", "waiting"]) && same(column.slice(0, 2).sort(), ["due now", "own"]), "the board's column has the same order, today's on top", column);
+}
+
 console.log(`\n${fails.length} failures`);
 for (const e of new Set(pageErrors)) console.log(`page error: ${e}`);
 await ctx.close();

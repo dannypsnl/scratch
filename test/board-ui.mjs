@@ -1,19 +1,8 @@
-// The task board in WebKit (the engine the app runs in): a card dragged by
-// its handle to a gap in a column (dragspec.js). While it is held, a copy of
-// it follows the pointer, the cards make room at the gap it would go to and
-// a faded copy of it sits there (all by transform; the board is not laid
-// out again); let go, the task
-// has that status and the column that order, which the view keeps; Escape,
-// or a drop back where it was, changes nothing. Starts its own Vite server;
-// needs the WebKit build: npx playwright-core install webkit
-//
-//   npm run test:ui
 import { createServer } from "vite";
 import { webkit } from "playwright-core";
 
 const DAY = "2025-05-01";
-// three todo, one doing, one done; deadlines put "late" before "early" in a column
-const PAGE = ["- TODO early DEADLINE: <2025-05-09>", "- TODO late DEADLINE: <2025-05-02>", "- TODO loose", "- DOING busy", "- DONE over"];
+const PAGE = ["- TODO early DEADLINE: <2025-05-02>", "- TODO late DEADLINE: <2025-05-09>", "- TODO loose", "- DOING busy", "- DONE over"];
 
 const server = await createServer({ logLevel: "error", server: { port: 5198, hmr: false, watch: null } });
 await server.listen();
@@ -31,12 +20,10 @@ await pg.evaluate(async ({ day, lines }) => {
   store.savePage(day, IO.parseOutline(lines.join("\n")));
   store.flush();
   window.__h = {
-    // the board as drawn: each column's cards (text, faded?) and count
     board: () => Object.fromEntries([...document.querySelectorAll(".board .column")].map((col) => [
       col.className.replace(/.*col-/, ""),
       { count: +col.querySelector(".count").textContent, cards: [...col.querySelectorAll(".task-item")].map((c) => ({ text: c.querySelector(".pm-line").textContent.trim(), held: c.classList.contains("drag-held") })) },
     ])),
-    // where things are: each card's handle and box by text, each column's box
     where: () => ({
       cards: Object.fromEntries([...document.querySelectorAll(".board .task-item")].map((c) => {
         const h = c.querySelector(".drag").getBoundingClientRect(), b = c.getBoundingClientRect();
@@ -45,7 +32,6 @@ await pg.evaluate(async ({ day, lines }) => {
       cols: Object.fromEntries([...document.querySelectorAll(".board .column")].map((col) => { const b = col.getBoundingClientRect(); return [col.className.replace(/.*col-/, ""), { left: b.left, right: b.right, top: b.top, bottom: b.bottom }]; })),
     }),
     card: () => { const c = document.querySelector(".drag-card"); return c ? { text: c.textContent.trim(), ...c.getBoundingClientRect().toJSON() } : null; },
-    // the faded copy at the gap: the held card as drawn (transformed)
     ghost: () => { const g = document.querySelector(".board .drag-held"); return g ? g.getBoundingClientRect().toJSON() : null; },
     moved: () => [...document.querySelectorAll(".board .task-item")].filter((c) => c.style.transform).length,
     status: (text) => store.allTasks().find((t) => t.node.firstChild.textContent.trim() === text)?.task ?? null,
@@ -53,7 +39,7 @@ await pg.evaluate(async ({ day, lines }) => {
   };
 }, { day: DAY, lines: PAGE });
 await pg.click('.tabs [data-tab="tasks"]');
-await pg.click(".view-tabs .vtab:nth-child(2) button"); // the default board view: every task
+await pg.click(".view-tabs .vtab:nth-child(2) button");
 // cards drawn with content-visibility: auto take a frame before what is in
 // them can be hit, so the board is given a moment after each render
 const settle = () => pg.waitForTimeout(100);
@@ -66,15 +52,13 @@ const fails = [];
 const check = (ok, what, detail) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fails.push({ what, ...detail }); };
 const texts = (b, col) => b[col].cards.map((c) => c.text).join();
 
-// Press the handle of `text`, move to (x, y) and look at what is drawn; then
-// let go, or press Escape first.
 async function drag(text, x, y, { escape = false } = {}) {
   const c = (await H("where")).cards[text];
   await pg.mouse.move(c.hx, c.hy);
   await pg.mouse.down();
   await pg.mouse.move(c.hx + 6, c.hy + 6, { steps: 2 });
   await pg.mouse.move(x, y, { steps: 5 });
-  await pause(250); // the cards' move is a transition
+  await pause(250);
   const seen = { board: await H("board"), card: await H("card"), ghost: await H("ghost"), moved: await H("moved") };
   if (escape) await pg.keyboard.press("Escape");
   await pg.mouse.up();
@@ -87,11 +71,10 @@ const near = (a, b) => Math.abs(a - b) <= 2;
 
 {
   const b = await H("board");
-  check(texts(b, "todo") === "late,early,loose" && texts(b, "doing") === "busy" && texts(b, "done") === "over", "the board starts as the page says, each column by deadline", b);
+  check(texts(b, "todo") === "late,early,loose" && texts(b, "doing") === "busy" && texts(b, "done") === "over", "the board starts as the page says, each column the latest past day first", b);
   check(await H("editable") > 0, "the live cards are editable");
 }
 
-// within a column: the last TODO card to the top
 {
   const W = await H("where");
   const seen = await drag("loose", W.cards.late.hx, W.cards.late.top + 4);
@@ -105,7 +88,6 @@ const near = (a, b) => Math.abs(a - b) <= 2;
   check(texts(await H("board"), "todo") === "loose,late,early", "…and still after the view is drawn again");
 }
 
-// into the middle of the DOING column: below its one card
 {
   const W = await H("where"), col = W.cols.doing;
   const seen = await drag("early", (col.left + col.right) / 2, (col.top + col.bottom) / 2);
@@ -118,7 +100,6 @@ const near = (a, b) => Math.abs(a - b) <= 2;
   check(await H("editable") > 0, "the redrawn cards are editable");
 }
 
-// pointing at the far bottom of DONE, under every card: last there
 {
   const W = await H("where"), col = W.cols.done;
   await drag("loose", col.right - 20, col.bottom - 10);
@@ -126,7 +107,6 @@ const near = (a, b) => Math.abs(a - b) <= 2;
   check(texts(await H("board"), "done") === "over,loose", "…listed last", await H("board"));
 }
 
-// Escape: nothing changes
 {
   const W = await H("where");
   const seen = await drag("busy", W.cards.late.hx, W.cards.late.top + 4, { escape: true });
@@ -137,7 +117,6 @@ const near = (a, b) => Math.abs(a - b) <= 2;
   check(await H("editable") > 0, "…still editable");
 }
 
-// back where it came from: no line, nothing changes
 {
   const W = await H("where"), c = W.cards.busy;
   const seen = await drag("busy", c.hx + 10, c.hy + 10);
@@ -146,7 +125,6 @@ const near = (a, b) => Math.abs(a - b) <= 2;
   check(await H("status", "busy") === "doing" && texts(await H("board"), "doing") === "busy,early" && !busy(await H("board")).held, "dropped where it was: unchanged, not faded");
 }
 
-// a click on the handle does nothing
 {
   const c = (await H("where")).cards.busy;
   await pg.mouse.click(c.hx, c.hy);
@@ -154,7 +132,6 @@ const near = (a, b) => Math.abs(a - b) <= 2;
   check(await H("status", "busy") === "doing" && !(await H("card")), "a click on the handle changes nothing");
 }
 
-// a long DONE column: pointed at its top, the card goes first there
 {
   await pg.evaluate(async ({ day }) => {
     const store = await import("/src/store.js");

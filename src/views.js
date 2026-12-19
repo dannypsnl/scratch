@@ -18,8 +18,13 @@ const STATUS_ORDER = ["doing", "todo", "done"];
 const STATUSES = ["todo", "doing", "done"];
 export const STATUS_NAME = { todo: "TODO", doing: "DOING", done: "DONE" };
 
-const byDeadlineThenDate = (a, b) =>
-  (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || (b.date ?? "").localeCompare(a.date ?? "");
+export function upcomingFirst(tasks) {
+  const now = today();
+  const when = (t) => t.deadline ?? t.date ?? "";
+  const upcoming = tasks.filter((t) => when(t) >= now).sort((a, b) => when(a).localeCompare(when(b)));
+  const past = tasks.filter((t) => when(t) < now).sort((a, b) => when(b).localeCompare(when(a)));
+  return [...upcoming, ...past];
+}
 
 function groups(tasks, group) {
   switch (group) {
@@ -36,7 +41,7 @@ function groups(tasks, group) {
       return pages.map((p) => [pageLabel(p), tasks.filter((t) => t.page === p)]);
     }
     case "deadline": {
-      const ds = [...new Set(tasks.map((t) => t.deadline ?? ""))].sort((a, b) => (a || "9999").localeCompare(b || "9999"));
+      const ds = [...[...new Set(tasks.flatMap((t) => t.deadline ?? []))].sort(), ""];
       return ds.map((d) => [d ? tr("views.deadlineGroup", md(d), weekday(d)) : tr("views.noDeadline"), tasks.filter((t) => (t.deadline ?? "") === d)]);
     }
     default:
@@ -139,7 +144,7 @@ export function renderTasks(root, ctx) {
     ctx.untrack();
     bodyEl.replaceChildren();
     const pred = compileFilter(v.filter);
-    const tasks = allTasks().filter(pred).sort(byDeadlineThenDate);
+    const tasks = upcomingFirst(allTasks().filter(pred));
     if (v.layout === "board") return board(tasks);
     for (const [title, list] of groups(tasks, v.group)) {
       if (!list.length) continue;
@@ -170,7 +175,7 @@ export function renderTasks(root, ctx) {
   const columnsOf = (tasks) => new Map(STATUSES.map((s) => {
     const rank = new Map((v.order?.[s] ?? []).map((id, k) => [id, k]));
     const at = (t) => rank.get(t.id) ?? rank.size;
-    return [s, tasks.filter((t) => t.task === s).sort((a, b) => at(a) - at(b) || byDeadlineThenDate(a, b))];
+    return [s, tasks.filter((t) => t.task === s).sort((a, b) => at(a) - at(b))];
   }));
 
   function board(tasks) {
