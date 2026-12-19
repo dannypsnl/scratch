@@ -4,7 +4,7 @@ import { taskItem } from "./taskitem.js";
 import { withTask } from "./outline.js";
 import { md, weekday, today } from "./dates.js";
 import { pageLabel } from "./taskitem.js";
-import { place } from "./popover.js";
+import { openMenu } from "./popover.js";
 import { t as tr } from "./i18n.js";
 import { drag, within } from "./dragspec.js";
 
@@ -93,11 +93,11 @@ export function renderTasks(root, ctx) {
       const more = document.createElement("button");
       more.className = "vmore";
       more.textContent = "⋯";
-      more.onclick = () => openViewMenu(more, {
-        rename: () => rename(tab),
-        duplicate: () => { views.splice(active + 1, 0, { ...v, name: tr("views.copy", v.name) }); persist(); ctx.state.activeView = active + 1; ctx.render(); },
-        remove: views.length > 1 ? () => { views.splice(active, 1); persist(); ctx.state.activeView = Math.max(0, active - 1); ctx.render(); } : null,
-      });
+      more.onclick = () => openMenu(more, [
+        { label: tr("views.rename"), onPick: () => rename(tab) },
+        { label: tr("views.duplicate"), onPick: () => { views.splice(active + 1, 0, { ...v, name: tr("views.copy", v.name) }); persist(); ctx.state.activeView = active + 1; ctx.render(); } },
+        ...(views.length > 1 ? [{ label: tr("views.delete"), cls: "danger", onPick: () => { views.splice(active, 1); persist(); ctx.state.activeView = Math.max(0, active - 1); ctx.render(); } }] : []),
+      ]);
       tab.append(more);
     }
     tabs.append(tab);
@@ -245,23 +245,4 @@ export function renderTasks(root, ctx) {
   }
 
   body();
-}
-
-function openViewMenu(anchor, actions) {
-  document.querySelector(".view-menu")?.remove();
-  const box = document.createElement("div");
-  box.className = "palette view-menu";
-  const items = [["views.rename", actions.rename], ["views.duplicate", actions.duplicate], ["views.delete", actions.remove]];
-  for (const [key, fn] of items) {
-    if (!fn) continue;
-    const b = document.createElement("button");
-    b.textContent = tr(key);
-    if (key === "views.delete") b.className = "danger";
-    b.onmousedown = (e) => { e.preventDefault(); box.remove(); fn(); };
-    box.append(b);
-  }
-  document.body.append(box);
-  place(box, anchor.getBoundingClientRect());
-  const away = (e) => { if (!box.contains(e.target)) { box.remove(); document.removeEventListener("mousedown", away); } };
-  setTimeout(() => document.addEventListener("mousedown", away));
 }

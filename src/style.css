@@ -343,10 +343,10 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button.active { background: var(--slot); color: var(--fg); }
 .vgroup { font: 13px system-ui, sans-serif; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; }
-.view-menu { display: flex; flex-direction: column; min-width: 9em; padding: 4px; }
-.view-menu button { background: none; border: 0; text-align: left; padding: 5px 10px; border-radius: 5px; cursor: pointer; font: 13px system-ui, sans-serif; color: var(--fg); }
-.view-menu button:hover { background: var(--slot); }
-.view-menu .danger { color: var(--bad); }
+.menu { display: flex; flex-direction: column; min-width: 9em; padding: 4px; }
+.menu button { background: none; border: 0; text-align: left; padding: 5px 10px; border-radius: 5px; cursor: pointer; font: 13px system-ui, sans-serif; color: var(--fg); }
+.menu button:hover { background: var(--slot); }
+.menu .danger { color: var(--bad); }
 .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 860px) { .board { grid-template-columns: 1fr; } }
 .column { background: var(--panel); border-radius: 10px; padding: 0 8px 8px; min-height: 120px; }

@@ -12,3 +12,38 @@ export function place(box, rect, { align = "start" } = {}) {
   box.style.left = `${Math.max(8, left) + (fixed ? 0 : window.scrollX)}px`;
   box.style.top = `${top + (fixed ? 0 : window.scrollY)}px`;
 }
+
+export function openMenu(anchor, items) {
+  const open = document.querySelector(".menu");
+  if (open) {
+    open.close();
+    if (open.anchor === anchor) return;
+  }
+  const box = document.createElement("div");
+  box.className = "palette menu";
+  box.anchor = anchor;
+  box.close = () => {
+    box.remove();
+    document.removeEventListener("mousedown", away);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const away = (e) => { if (!box.contains(e.target) && !anchor.contains(e.target)) box.close(); };
+  const onKey = (e) => {
+    const shown = box.isConnected;
+    box.close();
+    if (shown && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); }
+  };
+  for (const { label, icon, cls, onPick } of items) {
+    const b = document.createElement("button");
+    b.type = "button";
+    if (cls) b.className = cls;
+    if (icon !== undefined) b.innerHTML = `<span class="menu-icon">${icon}</span>`;
+    b.append(label);
+    b.onmousedown = (e) => { e.preventDefault(); box.close(); onPick(); };
+    box.append(b);
+  }
+  document.body.append(box);
+  place(box, anchor.getBoundingClientRect());
+  document.addEventListener("mousedown", away);
+  document.addEventListener("keydown", onKey, true);
+}

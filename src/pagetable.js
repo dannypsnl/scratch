@@ -1,7 +1,7 @@
 import { DOMSerializer } from "prosemirror-model";
 import { backlinks, linksIn, completedAt, isDate, titleOf, getFields, savePageFields, setBlockProp } from "./store.js";
 import { openFieldEditor, openValueEditor, displayValue } from "./fields.js";
-import { place } from "./popover.js";
+import { openMenu } from "./popover.js";
 import { schema } from "./schema.js";
 import { compileFilter } from "./filter.js";
 import { taskIconHTML } from "./outline.js";
@@ -10,27 +10,19 @@ import { hooks } from "./editor.js";
 import { md } from "./dates.js";
 import { t } from "./i18n.js";
 
-// A named page's linked blocks as a table: every block elsewhere whose line
-// links or tags this page is a row. Columns: content, page, the fields this
-// page defines (editable in place), status, deadline. Headers sort, the
-// filter box takes the task-view syntax. Fields are managed in the header:
-// "+" at its end adds one, a field's header opens its menu.
-
 const STATUS_ORDER = { doing: 0, todo: 1, done: 2 };
-const sortState = new Map(); // page -> { key, dir }
-const filterState = new Map(); // page -> filter text
+const sortState = new Map();
+const filterState = new Map();
 
 const COLUMNS = [
   { key: "text", label: () => t("table.content"), cmp: (a, b) => a.text.localeCompare(b.text) },
   {
     key: "page",
     label: () => t("table.page"),
-    // journal days newest first, then named pages by title
     cmp: (a, b) => (a.date && b.date ? b.date.localeCompare(a.date) : a.date ? -1 : b.date ? 1 : pageLabel(a.page).localeCompare(pageLabel(b.page))),
   },
   { key: "task", label: () => t("table.status"), cmp: (a, b) => (STATUS_ORDER[a.task] ?? 3) - (STATUS_ORDER[b.task] ?? 3) },
   { key: "deadline", label: () => t("table.deadline"), cmp: (a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") },
-  // derived from the task log, read-only; most recent first
   { key: "completed", label: () => t("table.completed"), cmp: (a, b) => (b.completed ?? "").localeCompare(a.completed ?? "") },
 ];
 
@@ -76,8 +68,6 @@ export function renderPageTable(el, page, ctx) {
     const rows = all.filter(compileFilter(filter.value)).sort((a, b) => sort.dir * col.cmp(a, b));
     const thead = document.createElement("thead");
     const tr = document.createElement("tr");
-    // "+" sits where a new field lands: after the user's fields, before the
-    // built-in status and deadline
     const add = document.createElement("th");
     add.className = "col-add";
     add.textContent = "+";
@@ -87,16 +77,16 @@ export function renderPageTable(el, page, ctx) {
       if (c === COLUMNS[2]) tr.append(add);
       const th = document.createElement("th");
       th.textContent = c.label() + (c.key === sort.key ? (sort.dir > 0 ? " ↓" : " ↑") : "");
-      // built-in columns sort on click; a field's header opens its menu
       th.onclick = c.field
-        ? () => openColumnMenu(th, {
-            sort: (dir) => { sortState.set(page, { key: c.key, dir }); draw(); },
-            edit: () => openFieldEditor(th, c.field, {
+        ? () => openMenu(th, [
+            { label: t("table.sortAsc"), onPick: () => { sortState.set(page, { key: c.key, dir: 1 }); draw(); } },
+            { label: t("table.sortDesc"), onPick: () => { sortState.set(page, { key: c.key, dir: -1 }); draw(); } },
+            { label: t("fields.edit"), onPick: () => openFieldEditor(th, c.field, {
               onSave: (nf) => { savePageFields(page, fields.map((x) => (x.id === nf.id ? nf : x))); rerender(); },
               onDelete: () => { savePageFields(page, fields.filter((x) => x.id !== c.field.id)); rerender(); },
-            }),
-            remove: () => { savePageFields(page, fields.filter((x) => x.id !== c.field.id)); rerender(); },
-          })
+            }) },
+            { label: t("fields.delete"), cls: "danger", onPick: () => { savePageFields(page, fields.filter((x) => x.id !== c.field.id)); rerender(); } },
+          ])
         : () => { sortState.set(page, { key: c.key, dir: c.key === sort.key ? -sort.dir : 1 }); draw(); };
       if (c.field) th.className = "field-head";
       tr.append(th);
@@ -108,8 +98,6 @@ export function renderPageTable(el, page, ctx) {
       const content = document.createElement("td");
       content.className = "cell-content";
       content.append(serializer.serializeFragment(r.node.firstChild.content));
-      // its other tags after it (every row links or tags this page: showing
-      // that again says nothing)
       for (const p of r.tags) {
         if (p === page) continue;
         const tag = document.createElement("span");
@@ -151,28 +139,4 @@ export function renderPageTable(el, page, ctx) {
   };
   filter.oninput = () => { filterState.set(page, filter.value); draw(); };
   draw();
-}
-
-// A field column's header menu: sort either way, edit or delete the field.
-function openColumnMenu(anchor, { sort, edit, remove }) {
-  document.querySelector(".view-menu")?.remove();
-  const box = document.createElement("div");
-  box.className = "palette view-menu";
-  const items = [
-    [t("table.sortAsc"), () => sort(1)],
-    [t("table.sortDesc"), () => sort(-1)],
-    [t("fields.edit"), edit],
-    [t("fields.delete"), remove, "danger"],
-  ];
-  for (const [label, fn, cls] of items) {
-    const b = document.createElement("button");
-    b.textContent = label;
-    if (cls) b.className = cls;
-    b.onmousedown = (e) => { e.preventDefault(); box.remove(); fn(); };
-    box.append(b);
-  }
-  document.body.append(box);
-  place(box, anchor.getBoundingClientRect());
-  const away = (e) => { if (!box.contains(e.target)) { box.remove(); document.removeEventListener("mousedown", away); } };
-  setTimeout(() => document.addEventListener("mousedown", away));
 }
