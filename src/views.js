@@ -8,9 +8,6 @@ import { place } from "./popover.js";
 import { t as tr } from "./i18n.js";
 import { drag, within } from "./dragspec.js";
 
-// Saved views over all tasks, after GitHub Projects: each view is a filter,
-// a grouping and a layout (list or board).
-
 const defaultViews = () => [
   { name: tr("views.defaults")[0], filter: "-status:done", layout: "list", group: "status" },
   { name: tr("views.defaults")[1], filter: "", layout: "board", group: "none" },
@@ -18,7 +15,7 @@ const defaultViews = () => [
 ];
 
 const STATUS_ORDER = ["doing", "todo", "done"];
-const STATUSES = ["todo", "doing", "done"]; // the board's columns
+const STATUSES = ["todo", "doing", "done"];
 const STATUS_NAME = { todo: "TODO", doing: "DOING", done: "DONE" };
 
 const byDeadlineThenDate = (a, b) =>
@@ -28,9 +25,8 @@ function groups(tasks, group) {
   switch (group) {
     case "status":
       return STATUS_ORDER.map((s) => [STATUS_NAME[s], tasks.filter((t) => t.task === s)]);
-    case "date": // older saved views
+    case "date":
     case "page": {
-      // journal days newest first, then named pages by title
       const pages = [...new Set(tasks.map((t) => t.page))].sort((a, b) => {
         const da = tasks.find((t) => t.page === a).date, db = tasks.find((t) => t.page === b).date;
         if (da && db) return db.localeCompare(da);
@@ -73,7 +69,6 @@ export function renderTasks(root, ctx) {
       <div class="view-body"></div>
     </div>`;
 
-  // ---- view tabs: the active one has a ⋯ menu; double-click renames ----
   const tabs = root.querySelector(".view-tabs");
   const rename = (tab) => {
     const input = document.createElement("input");
@@ -119,7 +114,6 @@ export function renderTasks(root, ctx) {
   };
   tabs.append(add);
 
-  // ---- toolbar ----
   const filter = root.querySelector(".vfilter");
   const group = root.querySelector(".vgroup");
   filter.value = v.filter;
@@ -158,8 +152,6 @@ export function renderTasks(root, ctx) {
     if (!tasks.length) bodyEl.innerHTML = `<p class="empty">${tr("views.empty")}</p>`;
   }
 
-  // The board: a column per status, each a vertical list of cards, drawn
-  // by `card`. columns: status -> its tasks, in order.
   function boardOf(columns, card) {
     const cols = document.createElement("div");
     cols.className = "board";
@@ -175,23 +167,12 @@ export function renderTasks(root, ctx) {
     return cols;
   }
 
-  // A column's order is the view's own, kept as it is dragged into
-  // (v.order[status]: ids); tasks not placed yet follow, by deadline.
   const columnsOf = (tasks) => new Map(STATUSES.map((s) => {
     const rank = new Map((v.order?.[s] ?? []).map((id, k) => [id, k]));
     const at = (t) => rank.get(t.id) ?? rank.size;
     return [s, tasks.filter((t) => t.task === s).sort((a, b) => at(a) - at(b) || byDeadlineThenDate(a, b))];
   }));
 
-  // A card dragged by its handle goes anywhere on the board (dragspec.js):
-  // the places are the gaps of every column (status, index), worked out
-  // once when the drag starts from the cards on screen with the held one
-  // taken out as a hole (the cards under it closing up): a gap's band runs
-  // from the middle of the card above to the middle of the card below,
-  // across the column. The pointer's gap is shown by the cards making room
-  // for it and a faded copy of the held card in that room, all by transform
-  // (nothing is laid out again, so the gaps stay true); let go, the card
-  // has that status and the column that order.
   function board(tasks) {
     const columns = columnsOf(tasks);
     const live = boardOf(columns, (t) => {
@@ -201,13 +182,13 @@ export function renderTasks(root, ctx) {
       handle.textContent = "⠿";
       handle.onmousedown = (e) => {
         const rest = new Map([...columns].map(([s, list]) => [s, list.filter((x) => x.id !== t.id)]));
-        const state = { col: t.task, i: columns.get(t.task).indexOf(t) }; // its gap, with itself left out
+        const state = { col: t.task, i: columns.get(t.task).indexOf(t) };
         const same = (a, b) => a.col === b.col && a.i === b.i;
-        let cols = null; // per column: { status, cards: [{ el, top (static), shift (closing the hole) }], ... }
-        let held = null; // the held card's box and room (height with its margin)
-        const shown = new Map(); // element -> the transform it has now
+        let cols = null;
+        let held = null;
+        const shown = new Map();
         const put = (el, tf) => { if (shown.get(el) !== tf) { shown.set(el, tf); el.style.transform = tf; } };
-        const px = (n) => Math.round(n * 2) / 2 || 0; // to half a pixel; a hole closed and opened again is no move
+        const px = (n) => Math.round(n * 2) / 2 || 0;
         return drag(e, {
           live,
           held: card,
@@ -220,7 +201,7 @@ export function renderTasks(root, ctx) {
             const out = [];
             cols = [...live.querySelectorAll(":scope > .column")].map((col) => {
               const r = col.getBoundingClientRect();
-              let below = false; // past the hole, in its column
+              let below = false;
               const cards = [...col.querySelectorAll(":scope > .task-item")].flatMap((el) => {
                 if (el === card) { below = true; return []; }
                 const b = el.getBoundingClientRect(), shift = below ? -held.room : 0;
@@ -240,7 +221,7 @@ export function renderTasks(root, ctx) {
           show: (z) => {
             for (const c of cols) {
               c.cards.forEach(({ el, shift }, k) => { const dy = px(z ? shift + (c === z.col && k >= z.i ? held.room : 0) : 0); put(el, dy ? `translateY(${dy}px)` : ""); });
-              c.el.style.paddingBottom = z && c === z.col && c.status !== t.task ? `${held.room + 8}px` : ""; // the column grows to hold the room (its cards only move)
+              c.el.style.paddingBottom = z && c === z.col && c.status !== t.task ? `${held.room + 8}px` : "";
             }
             const dx = px(z ? z.col.left - held.colLeft : 0), dy = px(z ? z.land - held.top : 0);
             put(card, dx || dy ? `translate(${dx}px, ${dy}px)` : "");
@@ -266,7 +247,6 @@ export function renderTasks(root, ctx) {
   body();
 }
 
-// Small menu under a view's ⋯: rename, duplicate, delete (not the last view).
 function openViewMenu(anchor, actions) {
   document.querySelector(".view-menu")?.remove();
   const box = document.createElement("div");
