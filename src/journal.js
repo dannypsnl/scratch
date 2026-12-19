@@ -1,8 +1,9 @@
-import { allTasks, pageDates, getPage } from "./store.js";
+import { allTasks, pageDates, getPage, onRemote } from "./store.js";
 import { taskItem } from "./taskitem.js";
 import { openCalendar, monthGrid } from "./calendar.js";
 import { today, addDays, weekStart, longDate } from "./dates.js";
 import { mountOutline } from "./page.js";
+import { byDeadlineThenDate, labelsFor, STATUS_NAME } from "./views.js";
 import { t } from "./i18n.js";
 
 const dow = (d) => new Date(d + "T00:00").getDay();
@@ -55,7 +56,7 @@ export function renderJournal(root, ctx) {
           <h1>${longDate(date)}</h1>
         </div>
         <div class="editor"></div>
-        <section class="due-here"></section>
+        <div class="listed-here"></div>
         <section class="backlinks"></section>
       </section>
     </div>
@@ -73,16 +74,40 @@ export function renderJournal(root, ctx) {
   monthGrid(root.querySelector(".journal-side"), { selected: date, mark, onPick: go });
 
   mountOutline(root, date, ctx);
-  renderDue(root.querySelector(".due-here"), date, ctx);
+  mountListed(root.querySelector(".listed-here"), date, ctx);
 }
 
-function renderDue(el, date, ctx) {
-  const due = allTasks().filter((t) => t.deadline === date && t.task !== "done" && t.page !== date);
-  el.hidden = !due.length;
-  if (!due.length) return;
+function listedOn(date) {
+  const elsewhere = allTasks().filter((t) => t.page !== date && t.task !== "done");
+  const due = elsewhere.filter((t) => t.deadline === date);
+  const doing = date === today() ? elsewhere.filter((t) => t.task === "doing" && t.deadline !== date).sort(byDeadlineThenDate) : [];
+  return { due, doing };
+}
+
+function listSection(cls, title, cards) {
+  const sec = document.createElement("section");
+  sec.className = cls;
   const h = document.createElement("h3");
-  h.innerHTML = `${t("due.title")}<span class="count">${due.length}</span>`;
-  el.append(h);
-  const itemCtx = { ...ctx, rerender: () => ctx.render() };
-  for (const task of due) el.append(taskItem(task, itemCtx));
+  h.innerHTML = `${title}<span class="count">${cards.length}</span>`;
+  sec.append(h, ...cards);
+  return sec;
+}
+
+function mountListed(el, date, ctx) {
+  let views = [], shown = null;
+  const itemCtx = { ...ctx, track: (v) => views.push(v), rerender: () => ctx.render() };
+  const destroy = () => { for (const v of views) v.destroy(); views = []; };
+  const draw = () => {
+    const { due, doing } = listedOn(date);
+    const nodes = [...due, ...doing].map((t) => t.node);
+    if (shown && nodes.length === shown.length && nodes.every((n, i) => n === shown[i])) return;
+    shown = nodes;
+    destroy();
+    el.replaceChildren();
+    if (due.length) el.append(listSection("due-here", t("due.title"), due.map((task) => taskItem(task, itemCtx))));
+    if (doing.length) el.append(listSection("doing-here column", STATUS_NAME.doing, doing.map((task) => taskItem(task, itemCtx, labelsFor(task)))));
+  };
+  draw();
+  const off = onRemote(() => { if (!el.contains(document.activeElement)) draw(); });
+  ctx.track({ destroy: () => { off(); destroy(); } });
 }

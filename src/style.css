@@ -152,7 +152,7 @@ button { font: 13px system-ui, sans-serif; color: var(--fg); }
   outline: none;
   white-space: pre-wrap;
 }
-.journal .ProseMirror { min-height: 6em; }
+.page[data-date] > .editor .ProseMirror { min-height: 6em; }
 .ProseMirror { caret-color: transparent; }
 
 .help-panel {
@@ -313,7 +313,7 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .task-item .drag { cursor: grab; color: var(--muted); font-size: 14px; grid-row: 1; }
 .task-item:has(> .drag) { grid-template-columns: auto minmax(0, 1fr); }
 .task-item:has(> .drag) .task-meta { grid-column: 2; }
-.board .task-item { background: var(--bg); border: 1px solid var(--line); margin-bottom: 8px; }
+.column .task-item { background: var(--bg); border: 1px solid var(--line); margin-bottom: 8px; }
 
 .group h3, .column h3, .day h3 { font: 600 13px system-ui, sans-serif; color: var(--muted); margin: 20px 0 6px; display: flex; gap: 8px; align-items: center; }
 .count { font-weight: normal; background: var(--panel); border-radius: 8px; padding: 0 6px; }
@@ -734,6 +734,8 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .outgoing .label, .backlinks h3 { font: 600 13px system-ui, sans-serif; color: var(--muted); margin: 0 6px 0 0; display: flex; gap: 8px; align-items: center; }
 .due-here { margin-top: 28px; }
 .due-here h3 { font: 600 13px system-ui, sans-serif; color: var(--muted); margin: 0 0 4px; display: flex; gap: 8px; align-items: center; }
+.doing-here { margin-top: 28px; padding-top: 1px; }
+.doing-here h3 { margin-top: 12px; }
 .backlinks { margin-top: 40px; border-top: 1px solid var(--line); padding-top: 16px; }
 .backlinks .source { margin: 12px 0 4px 8px; }
 
@@ -931,7 +933,6 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .named-page .backlinks { order: 1; margin-top: 8px; border-top: 0; padding-top: 0; }
 .named-page .editor { order: 2; margin-top: 20px; }
 .named-page > div:not(.page-head):not(.editor) { order: 3; }
-.named-page .ProseMirror { min-height: 0; }
 
 .page-table .table-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .page-table h3 { font: 600 13px system-ui, sans-serif; color: var(--muted); margin: 0; display: flex; gap: 8px; align-items: center; }
