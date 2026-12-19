@@ -18,6 +18,8 @@ const days = await pg.evaluate(async () => {
   store.savePage(TODAY, IO.parseOutline("- DOING own\n- plain"));
   store.savePage(PAST, IO.parseOutline(`- TODO waiting\n- DOING seen\n  - a note\n- DOING late DEADLINE: <${D.addDays(TODAY, -1)}>\n- DONE finished`));
   store.savePage(OLDER, IO.parseOutline(`- DOING due now DEADLINE: <${TODAY}>`));
+  store.savePage(D.addDays(TODAY, -30), IO.parseOutline(`- DOING distant DEADLINE: <${D.addDays(TODAY, 9)}>\n- DOING soon DEADLINE: <${D.addDays(TODAY, 3)}>`));
+  store.savePage(D.addDays(TODAY, 5), IO.parseOutline("- DOING planned"));
   store.savePage(store.createPage("notes"), IO.parseOutline("- DOING named"));
   store.flush();
   const textOf = (n) => n.firstChild.textContent.trim();
@@ -43,8 +45,8 @@ await pg.click(".today-btn");
 await pg.waitForSelector(".doing-here .task-item");
 {
   const doing = await H("doing");
-  check(same(doing, ["late", "seen", "named"]), "today lists the DOING tasks of other pages, the nearest deadline first", doing);
-  check((await H("count")) === "3" && (await H("labels")) === 1, "with their count, the late one marked", { count: await H("count"), labels: await H("labels") });
+  check(same(doing, ["soon", "planned", "distant", "late", "seen", "named"]), "today lists the DOING tasks of other pages: what is coming, the nearest first, then what is past, the latest first", doing);
+  check((await H("count")) === "6" && (await H("labels")) === 1, "with their count, the late one marked", { count: await H("count"), labels: await H("labels") });
   check(same(await H("due"), ["due now"]), "a DOING task due today is listed once, under Due", await H("due"));
   check(await H("below"), "below the day's own outline");
 }
@@ -62,7 +64,7 @@ await pg.waitForSelector(".doing-here .task-item");
   await pg.waitForTimeout(150);
   const t = await H("task", "seen more"), doing = await H("doing");
   check(t?.page === days.PAST && t.task === "done", "marked done there, it stays on its day", t);
-  check(same(doing, ["late", "named"]), "and leaves today's list", doing);
+  check(same(doing, ["soon", "planned", "distant", "late", "named"]), "and leaves today's list", doing);
 }
 
 {
@@ -86,7 +88,7 @@ await pg.waitForSelector(".doing-here .task-item");
   await other.close();
   await pg.evaluate(async (bytes) => (await import("/src/store.js")).importRemote(new Uint8Array(bytes)), update);
   const doing = await H("doing");
-  check(same(doing, ["late", "waiting"]), "a task started or put back on another device comes and goes in the open page", doing);
+  check(same(doing, ["soon", "planned", "distant", "late", "waiting"]), "a task started or put back on another device comes and goes in the open page", doing);
 }
 
 {

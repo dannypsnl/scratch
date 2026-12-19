@@ -18,7 +18,7 @@ const STATUS_ORDER = ["doing", "todo", "done"];
 const STATUSES = ["todo", "doing", "done"];
 export const STATUS_NAME = { todo: "TODO", doing: "DOING", done: "DONE" };
 
-export const byDeadlineThenDate = (a, b) =>
+const byDeadlineThenDate = (a, b) =>
   (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || (b.date ?? "").localeCompare(a.date ?? "");
 
 function groups(tasks, group) {
