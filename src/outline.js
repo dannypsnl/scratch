@@ -12,9 +12,6 @@ import { openValueEditor, displayValue } from "./fields.js";
 import { t } from "./i18n.js";
 import { BlockSelection } from "./blockselect.js";
 
-// Outline editing: Enter / Tab / Shift-Tab / Backspace between blocks,
-// task state cycling, and the per-block id every block carries.
-
 const T = schema.nodes;
 export const STATES = [null, "todo", "doing", "done"];
 export const nextState = (s) => STATES[(STATES.indexOf(s) + 1) % STATES.length];
@@ -24,13 +21,8 @@ function blockDepth($p) {
   return -1;
 }
 
-// Enter: split the line into a new block. A block with children gets the new
-// block as its first child; an empty nested block outdents instead.
 export const splitBlock = (state, dispatch) => split(state, dispatch, false);
 
-// In a task item the root block is the whole document: Enter on its line opens
-// a first child instead of a sibling the list would not show. A folded root
-// unfolds, so the new child is seen.
 export const splitRootAsChild = (state, dispatch) => {
   const { $from } = state.selection;
   const root = state.doc.firstChild;
@@ -47,7 +39,6 @@ function split(state, dispatch, asChild) {
   const { $from, $to } = state.selection;
   if ($from.parent.type === T.codeblock) return codeEnter(state, dispatch, asChild);
   if ($from.parent.type !== T.line || !$from.sameParent($to)) return false;
-  // a line that is just ```lang turns into a code block
   const fence = /^```(\S*)$/.exec($from.parent.textContent);
   if (fence && $from.parent.childCount === 1 && $from.parent.firstChild.isText) {
     if (dispatch) {
@@ -63,14 +54,12 @@ function split(state, dispatch, asChild) {
   const tr = state.tr.deleteSelection();
   const $p = tr.selection.$from;
   if (!asChild && $p.parentOffset === 0 && $p.parent.content.size > 0) {
-    // at the start of a non-empty line: open an empty block above, keep the caret
     tr.insert($p.before(d), T.block.create({ id: newId() }, T.line.create()));
     dispatch(tr.scrollIntoView());
     return true;
   }
   const rest = $p.parent.content.cut($p.parentOffset);
   const cut = $p.end() - $p.pos;
-  // a folded block's children are hidden: the new block goes beside it
   const intoChildren = asChild || ($p.node(d).childCount > 1 && !$p.node(d).attrs.folded);
   const at = (intoChildren ? $p.after() : $p.after(d)) - cut;
   tr.delete($p.pos, $p.end());
@@ -79,8 +68,6 @@ function split(state, dispatch, asChild) {
   return true;
 }
 
-// Enter in a code block is a line break; on an empty last line it leaves the
-// block (dropping that line) and opens the next one.
 function codeEnter(state, dispatch, asChild) {
   const { $from, $to } = state.selection;
   const atEnd = $to.pos === $from.end() && $from.parent.textContent.endsWith("\n") && $from.sameParent($to) && $from.pos === $to.pos;
@@ -94,13 +81,10 @@ function codeEnter(state, dispatch, asChild) {
   return true;
 }
 
-// Task items: anything that would leave a second top-level block is refused.
 export const singleRoot = new Plugin({
   filterTransaction: (tr) => !tr.docChanged || tr.doc.childCount === 1,
 });
 
-// Tab: become the last child of the previous sibling. A first child has none
-// (what comes before it in its parent is the parent's own line): it stays.
 export const indent = (state, dispatch) => {
   const { $from, from } = state.selection;
   const d = blockDepth($from);
@@ -115,7 +99,6 @@ export const indent = (state, dispatch) => {
   return true;
 };
 
-// Shift-Tab: become the next sibling of the parent block.
 export const outdent = (state, dispatch) => {
   const { $from, from } = state.selection;
   const d = blockDepth($from);
@@ -129,8 +112,6 @@ export const outdent = (state, dispatch) => {
   return true;
 };
 
-// Mod-Shift-Enter: a new empty top-level block after the current one's
-// top-level ancestor (and all of its children), from any depth.
 export const newTopBlock = (state, dispatch) => {
   const { $from } = state.selection;
   if (blockDepth($from) < 1) return false;
@@ -142,7 +123,6 @@ export const newTopBlock = (state, dispatch) => {
   return true;
 };
 
-// #page on the caret's block (the first block the selection starts in), once.
 export function addTags(tr, pos, pages) {
   const $p = tr.doc.resolve(pos);
   const d = blockDepth($p);
@@ -152,12 +132,8 @@ export function addTags(tr, pos, pages) {
   return tags.length === block.attrs.tags.length ? tr : tr.setNodeMarkup($p.before(d), null, { ...block.attrs, tags });
 }
 
-// Backspace at the start of a line: append it to the previous line (its
-// tags join that block's); its children take its place.
 export const joinBackward = (state, dispatch) => {
   const sel = state.selection;
-  // at the start of a code block: an empty one turns back into a line,
-  // anything else stays put
   if (sel.empty && sel.$from.parent.type === T.codeblock && sel.$from.parentOffset === 0) {
     if (dispatch && !sel.$from.parent.content.size) {
       const $p = sel.$from;
@@ -172,8 +148,6 @@ export const joinBackward = (state, dispatch) => {
   const start = $p.before(d), end = $p.after(d);
   const prev = TextSelection.findFrom(state.doc.resolve(start), -1, true);
   if (!prev) return true;
-  // the line above is an empty block of its own (no text, no children, no
-  // task): it goes, and this block stays as it is, children and all
   const $q = prev.$from, above = $q.node($q.depth - 1);
   if ($q.parent.type === T.line && !$q.parent.content.size && above.type === T.block && above.childCount === 1 && !above.attrs.task && !above.attrs.deadline) {
     if (dispatch) dispatch(state.tr.delete($q.before($q.depth - 1), $q.after($q.depth - 1)).scrollIntoView());
@@ -189,8 +163,6 @@ export const joinBackward = (state, dispatch) => {
   return true;
 };
 
-// Fold / unfold the block at the caret (⌘↑ / ⌘↓), or toggle one by position
-// (the fold arrow). Only blocks with children fold.
 function caretBlock($p) {
   for (let d = $p.depth; d > 0; d--) if ($p.node(d).type === T.block) return { pos: $p.before(d), node: $p.node(d) };
   return null;
@@ -205,7 +177,6 @@ export function toggleFoldAt(view, pos) {
   const node = view.state.doc.nodeAt(pos);
   if (!node || node.type !== T.block || node.childCount < 2) return;
   let tr = view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, folded: !node.attrs.folded });
-  // never leave the caret inside the part that just disappeared
   const { from } = tr.selection;
   const childrenStart = pos + 1 + node.firstChild.nodeSize, end = pos + node.nodeSize;
   if (!node.attrs.folded && from > childrenStart && from < end) {
@@ -214,10 +185,9 @@ export function toggleFoldAt(view, pos) {
   view.dispatch(tr);
 }
 
-// ⌘A: the current line first, the whole page on the second press.
 export const selectAll = (state, dispatch) => {
   const { $from, from, to } = state.selection;
-  let d = $from.depth; // in a formula the line is further up
+  let d = $from.depth;
   while (d > 0 && $from.node(d).type !== T.line && $from.node(d).type !== T.codeblock) d--;
   if (d > 0) {
     const start = $from.start(d), end = $from.end(d);
@@ -230,8 +200,6 @@ export const selectAll = (state, dispatch) => {
   return true;
 };
 
-// Blocks whose line overlaps the selection (the selected blocks, when blocks
-// are selected), as [pos, node].
 export function selectedBlocks(state) {
   if (state.selection instanceof BlockSelection) return state.selection.rows.map((p) => [p, state.doc.nodeAt(p)]);
   const { from, to } = state.selection;
@@ -258,7 +226,6 @@ function setTask(state, dispatch, targets, task) {
   return true;
 }
 
-// Cmd-Enter: none -> TODO -> DOING -> DONE -> none, on every selected block.
 export const cycleTask = (state, dispatch) => {
   const targets = selectedBlocks(state);
   if (!targets.length) return false;
@@ -274,7 +241,6 @@ export function setDeadline(view, positions, deadline) {
   view.dispatch(tr);
 }
 
-// Every block gets a unique id (new blocks, pasted copies).
 export const blockIds = new Plugin({
   appendTransaction(trs, _old, state) {
     if (!trs.some((tr) => tr.docChanged)) return null;
@@ -301,11 +267,8 @@ const ICON = {
 };
 export const taskIconHTML = (task) => `<span class="task-icon task-${task}"><svg viewBox="0 0 16 16" aria-hidden="true">${ICON[task]}</svg></span>`;
 
-// Task icon before the line, deadline badge after it. Both sit between the
-// block's nodes, outside the line: a non-editable element inside the line
-// leaves WebKit no place for the caret next to it (typing just beeps).
-// Made again only when the document changed, or the fields pages define
-// (store.js fieldsVersion): moving the caret keeps the set.
+// Widgets sit outside the line: WebKit has no place for the caret next to a
+// non-editable element inside it, and typing there just beeps.
 export const outlineDecorations = new Plugin({
   state: {
     init: (_, state) => ({ set: outlineDecos(state.doc), fields: fieldsVersion() }),
@@ -318,7 +281,6 @@ export const outlineDecorations = new Plugin({
   props: {
     decorations(state) {
       const { set, fields } = this.getState(state);
-      // (fields changed on another page with no transaction here since)
       return fields === fieldsVersion() ? set : outlineDecos(state.doc);
     },
   },
@@ -375,10 +337,6 @@ function outlineDecos(doc) {
   return DecorationSet.create(doc, decos);
 }
 
-// ---------- fields ----------
-
-// The fields a tagged block offers, under its line: filled ones as chips,
-// empty ones dashed. Click to pick or type a value.
 function propRow(fields, props, view, getPos) {
   const row = document.createElement("span");
   row.className = "prop-row";
@@ -407,10 +365,6 @@ function propRow(fields, props, view, getPos) {
   return row;
 }
 
-// ---------- tags ----------
-
-// A block's tags, at its row's end, right-aligned, in order. Each chip opens
-// its page; its × removes that tag.
 function tagRow(pages, view, getPos) {
   const row = document.createElement("span");
   row.className = "tag-row";
@@ -437,16 +391,11 @@ function tagRow(pages, view, getPos) {
   return row;
 }
 
-// ---------- YouTube ----------
-
-// The first YouTube address in a block's line, as a video id.
 export function youtubeId(text) {
   const m = /https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^\s]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(text);
   return m ? m[1] : null;
 }
 
-// The player itself, below the line. The widget keeps its key while the
-// block is edited, so typing does not reload the video.
 function youtubePreview(id) {
   const box = document.createElement("div");
   box.className = "yt-preview";
