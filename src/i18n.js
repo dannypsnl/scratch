@@ -44,6 +44,7 @@ const zh = {
   "deadline.clear": "清除期限",
   "deadline.unknown": "無法辨識",
   "task.toggle": (label) => `${label} · ⌘↵`,
+  "task.none": "無",
 
   "picker.page": "[[頁面",
   "picker.tag": "#標籤",
@@ -246,6 +247,7 @@ const en = {
   "deadline.clear": "Clear deadline",
   "deadline.unknown": "Can't read this date",
   "task.toggle": (label) => `${label} · ⌘↵ to change`,
+  "task.none": "None",
 
   "picker.page": "[[Page",
   "picker.tag": "#Tag",

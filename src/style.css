@@ -346,6 +346,9 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .menu { display: flex; flex-direction: column; min-width: 9em; padding: 4px; }
 .menu button { background: none; border: 0; text-align: left; padding: 5px 10px; border-radius: 5px; cursor: pointer; font: 13px system-ui, sans-serif; color: var(--fg); }
 .menu button:hover { background: var(--slot); }
+.menu .current { background: var(--panel); font-weight: 600; }
+.menu .menu-icon { display: inline-block; width: 1.6em; }
+.menu .task-icon { font-size: 15px; margin: 0; }
 .menu .danger { color: var(--bad); }
 .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 860px) { .board { grid-template-columns: 1fr; } }

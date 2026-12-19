@@ -6,6 +6,7 @@ import { hooks } from "./editor.js";
 import { newId } from "./outline-io.js";
 import { blockAfterCode } from "./code.js";
 import { openDeadlinePicker } from "./deadline.js";
+import { openMenu } from "./popover.js";
 import { today, md } from "./dates.js";
 import { fieldsForBlock, fieldsVersion } from "./store.js";
 import { openValueEditor, displayValue } from "./fields.js";
@@ -265,7 +266,23 @@ const ICON = {
   doing: RING + '<path d="M8 4.3a3.7 3.7 0 0 1 0 7.4z" fill="currentColor"/>',
   done: '<circle cx="8" cy="8" r="7.2" fill="currentColor"/><path d="M5 8.2l2.1 2.1L11 6.3" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
 };
-export const taskIconHTML = (task) => `<span class="task-icon task-${task}"><svg viewBox="0 0 16 16" aria-hidden="true">${ICON[task]}</svg></span>`;
+const iconSVG = (task) => `<svg viewBox="0 0 16 16" aria-hidden="true">${ICON[task]}</svg>`;
+export const taskIconHTML = (task) => `<span class="task-icon task-${task}">${iconSVG(task)}</span>`;
+
+function openTaskMenu(view, anchor, id, current) {
+  openMenu(anchor, STATES.map((task) => ({
+    label: task ? LABEL[task] : t("task.none"),
+    icon: task ? taskIconHTML(task) : "",
+    cls: task === current ? "current" : "",
+    onPick: () => {
+      if (task === current) return;
+      view.state.doc.descendants((node, pos) => {
+        if (node.attrs.id === id) setTask(view.state, view.dispatch, [[pos, node]], task);
+        return node.type === T.block;
+      });
+    },
+  })));
+}
 
 // Widgets sit outside the line: WebKit has no place for the caret next to a
 // non-editable element inside it, and typing there just beeps.
@@ -297,16 +314,14 @@ function outlineDecos(doc) {
       decos.push(Decoration.widget(beforeLine, (view, getPos) => {
         const el = document.createElement("span");
         el.className = `task-icon task-${task}`;
-        el.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${ICON[task]}</svg>`;
+        el.innerHTML = iconSVG(task);
         el.title = t("task.toggle", LABEL[task]);
         el.addEventListener("mousedown", (e) => {
           e.preventDefault();
-          const p = blockAt(view, getPos);
-          const n = view.state.doc.nodeAt(p);
-          setTask(view.state, view.dispatch, [[p, n]], nextState(n.attrs.task));
+          openTaskMenu(view, el, node.attrs.id, task);
         });
         return el;
-      }, { side: -1, key: `task-${task}`, ignoreSelection: true }));
+      }, { side: -1, key: `task-${task}-${node.attrs.id}`, ignoreSelection: true }));
     }
     if (deadline) {
       decos.push(Decoration.widget(afterLine, (view, getPos) => {
